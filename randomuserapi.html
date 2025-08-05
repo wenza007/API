@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GetWork.com - ค้นหาผู้สมัคร</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lodash"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dayjs"></script>
+</head>
+<body class="bg-gradient-to-b from-blue-50 to-white min-h-screen text-gray-800 font-sans">
+  <div class="max-w-7xl mx-auto px-4 py-6 flex flex-col min-h-screen">
+    <!-- หัวข้อ -->
+    <header class="mb-10 text-center">
+      <h1 class="text-5xl font-extrabold text-blue-700 drop-shadow-sm">GetWork.com</h1>
+      <p class="text-gray-600 mt-2 text-lg">แพลตฟอร์มค้นหาผู้สมัครงานจากทั่วโลก</p>
+    </header>
+
+    <!-- รายการผู้ใช้ -->
+    <section id="userList" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-8"></section>
+
+    <!-- Pagination -->
+    <nav id="pagination" class="flex justify-center flex-wrap gap-2 mb-8"></nav>
+
+    <!-- กราฟอายุ (ซ่อนเริ่มต้น) -->
+    <section id="ageChartContainer" class="bg-white rounded-lg shadow-md p-6 mt-6 hidden">
+      <h2 class="text-2xl font-bold mb-4 text-blue-700">สัดส่วนผู้ใช้ตามช่วงอายุ</h2>
+      <canvas id="ageChart" height="100"></canvas>
+    </section>
+
+    <!-- Spacer เพื่อดันปุ่มลง -->
+    <div class="flex-grow"></div>
+
+    <!-- ปุ่มแสดงกราฟ -->
+    <div class="text-center mt-10">
+      <button onclick="toggleChart()" class="bg-blue-600 hover:bg-blue-700 text-white px-8 py-3 rounded-lg shadow-lg transition">
+        แสดงกราฟช่วงอายุ
+      </button>
+    </div>
+
+    <!-- อัปเดตล่าสุด -->
+    <footer class="text-sm text-center text-gray-500 mt-8">
+      อัปเดตเมื่อ: <span id="lastUpdate"></span>
+    </footer>
+  </div>
+
+  <script>
+    const USERS_PER_PAGE = 12;
+    let allUsers = [];
+    let currentPage = 1;
+    let chartInstance = null;
+
+    async function fetchUsers() {
+      const res = await fetch("https://randomuser.me/api/?results=100&nat=us,gb,fr,au,ca,th");
+      const data = await res.json();
+      return data.results;
+    }
+
+    function renderUsers(page = 1) {
+      const container = document.getElementById("userList");
+      container.innerHTML = "";
+
+      const start = (page - 1) * USERS_PER_PAGE;
+      const end = start + USERS_PER_PAGE;
+      const users = allUsers.slice(start, end);
+
+      users.forEach(user => {
+        const birthDate = dayjs(user.dob.date).format("D MMM YYYY");
+        const age = user.dob.age;
+
+        const html = `
+          <div class="bg-white p-5 rounded-xl shadow hover:shadow-lg transition duration-300">
+            <div class="flex flex-col items-center">
+              <img src="${user.picture.large}" alt="avatar" class="rounded-full mb-4 w-24 h-24 object-cover shadow-md">
+              <h3 class="text-lg font-bold text-blue-700">${user.name.first} ${user.name.last}</h3>
+              <p class="text-sm text-gray-600 mt-1">${user.gender === 'male' ? 'ชาย' : 'หญิง'} • ${user.location.country}</p>
+              <p class="text-sm text-gray-500">🎂 ${birthDate} (${age} ปี)</p>
+              <a href="mailto:${user.email}" class="text-sm mt-2 text-blue-600 underline break-all">${user.email}</a>
+            </div>
+          </div>
+        `;
+        container.insertAdjacentHTML("beforeend", html);
+      });
+
+      document.getElementById("lastUpdate").textContent = dayjs().format("DD MMMM YYYY HH:mm");
+    }
+
+    function renderPagination() {
+      const totalPages = Math.ceil(allUsers.length / USERS_PER_PAGE);
+      const pagination = document.getElementById("pagination");
+      pagination.innerHTML = "";
+
+      for (let i = 1; i <= totalPages; i++) {
+        const button = document.createElement("button");
+        button.textContent = i;
+        button.className = `px-4 py-2 rounded-md text-sm font-medium transition ${
+          i === currentPage
+            ? 'bg-blue-600 text-white shadow'
+            : 'bg-white text-blue-600 border border-blue-600 hover:bg-blue-100'
+        }`;
+        button.addEventListener("click", () => {
+          currentPage = i;
+          renderUsers(i);
+          renderPagination();
+        });
+        pagination.appendChild(button);
+      }
+    }
+
+    function renderAgeChart() {
+      const groups = {
+        "ต่ำกว่า 20": 0,
+        "20-29": 0,
+        "30-39": 0,
+        "40-49": 0,
+        "50 ขึ้นไป": 0,
+      };
+
+      allUsers.forEach(user => {
+        const age = user.dob.age;
+        if (age < 20) groups["ต่ำกว่า 20"]++;
+        else if (age < 30) groups["20-29"]++;
+        else if (age < 40) groups["30-39"]++;
+        else if (age < 50) groups["40-49"]++;
+        else groups["50 ขึ้นไป"]++;
+      });
+
+      const labels = Object.keys(groups);
+      const data = Object.values(groups);
+
+      const ctx = document.getElementById("ageChart").getContext("2d");
+
+      if (chartInstance) chartInstance.destroy();
+
+      chartInstance = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [{
+            label: "จำนวนผู้ใช้",
+            data,
+            backgroundColor: "#3b82f6",
+            borderColor: "#3b82f6",
+            tension: 0.4,
+            fill: false
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            legend: { display: false },
+            title: {
+              display: true,
+              text: "จำนวนผู้ใช้แบ่งตามช่วงอายุ"
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              ticks: { precision: 0 }
+            }
+          }
+        }
+      });
+    }
+
+    function toggleChart() {
+      const chartContainer = document.getElementById("ageChartContainer");
+      const isHidden = chartContainer.classList.contains("hidden");
+
+      if (isHidden) {
+        renderAgeChart();
+        chartContainer.classList.remove("hidden");
+      } else {
+        chartContainer.classList.add("hidden");
+      }
+    }
+
+    (async () => {
+      allUsers = await fetchUsers();
+      renderUsers(currentPage);
+      renderPagination();
+    })();
+  </script>
+</body>
+</html>
